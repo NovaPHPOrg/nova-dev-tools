@@ -50,6 +50,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
 
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: ubuntu-latest
@@ -83,6 +84,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y re2c pkg-config
+
+      - name: Diagnose GitHub API
+        run: |
+          echo "-- without token:"
+          curl -sI -m 10 https://api.github.com/repos/madler/zlib/releases | head -1
+          echo "-- with token:"
+          curl -sI -m 10 -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/repos/madler/zlib/releases | head -1
 
       # build.php --binary：下载 tinyphp 构件 + spc，打包 phar 与当前平台二进制
       - name: Build PHAR and native binary
