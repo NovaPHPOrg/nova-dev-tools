@@ -84,7 +84,9 @@ class PluginManager extends RemoteManager
     }
 
     /**
-     * 安装插件并处理 package.php 中的 config/require 依赖。
+     * 安装插件并处理 package.php 中的 config 联动、ui_require 与 require 依赖。
+     *
+     * add 会连带安装依赖：ui_require 装 NovaPHPOrgUI 组件，require 装其他 PHP 插件。
      */
     function add(string $pluginName): void
     {
@@ -107,7 +109,7 @@ class PluginManager extends RemoteManager
         );
         Output::info("Plugin $pluginName installed successfully.");
 
-        $file = getcwd() . "/src/nova/plugin/{$this->getSaveName($pluginName)}/package.php";
+        $file = $this->baseCommand->workingDir . "/src/nova/plugin/{$this->getSaveName($pluginName)}/package.php";
         if (file_exists($file)) {
             $config = include $file;
             if (isset($config['config'])) {
@@ -133,28 +135,17 @@ class PluginManager extends RemoteManager
 
     /**
      * 卸载插件并回滚 package.php 中声明的联动配置。
+     *
+     * 不连带卸载：require / ui_require 装出来的模块保留，由用户按需单独 remove。
      */
     function remove(string $pluginName): void
     {
-        $file = getcwd() . "/src/nova/plugin/{$this->getSaveName($pluginName)}/package.php";
+        $file = $this->baseCommand->workingDir . "/src/nova/plugin/{$this->getSaveName($pluginName)}/package.php";
         if (file_exists($file)) {
             $config = include $file;
             if (isset($config['config'])) {
                 $this->conf->remove_keys($config['config']);
                 $this->exampleConf->remove_keys($config['config']);
-            }
-            if (isset($config["require"])) {
-                foreach ($config["require"] as $item) {
-                    $this->remove($item);
-                }
-            }
-
-            if (!empty($config['ui_require']) && is_array($config['ui_require'])) {
-                $ui = new UiManager($this->baseCommand);
-                $ui->setSkipCache($this->skipCache);
-                foreach ($config['ui_require'] as $item) {
-                    $ui->remove((string) $item);
-                }
             }
         }
 

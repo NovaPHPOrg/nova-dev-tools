@@ -88,13 +88,12 @@ class UiManager extends RemoteManager
         );
         Output::info("Component $pluginName installed successfully.");
 
-        $file = getcwd() . "/src/app/static/components/{$this->getSaveName($pluginName)}/package.php";
+        $file = $this->baseCommand->workingDir . "/src/app/static/components/{$this->getSaveName($pluginName)}/package.php";
         if (file_exists($file)) {
             $config = include $file;
             if (isset($config['config'])) {
                 $this->conf->merge($config['config']);
                 $this->exampleConf->merge($config['config']);
-
             }
 
             if (isset($config['require'])) {
@@ -105,20 +104,19 @@ class UiManager extends RemoteManager
         }
     }
 
-    /** 卸载指定 UI 组件并回滚 package.php 声明的联动配置。 */
+    /**
+     * 卸载指定 UI 组件并回滚 package.php 声明的联动配置。
+     *
+     * 不连带卸载：require 装出来的组件保留，由用户按需单独 remove。
+     */
     function remove(string $pluginName): void
     {
-        $file = getcwd() . "/src/app/static/components/{$this->getSaveName($pluginName)}/package.php";
+        $file = $this->baseCommand->workingDir . "/src/app/static/components/{$this->getSaveName($pluginName)}/package.php";
         if (file_exists($file)) {
             $config = include $file;
             if (isset($config['config'])) {
                 $this->conf->remove_keys($config['config']);
                 $this->exampleConf->remove_keys($config['config']);
-            }
-            if (isset($config['require'])) {
-                foreach ($config['require'] as $item) {
-                    $this->remove($item);
-                }
             }
         }
 
