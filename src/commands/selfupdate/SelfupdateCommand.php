@@ -47,8 +47,20 @@ class SelfupdateCommand extends BaseCommand
             return;
         }
 
-        $assetName = $isBinary ? 'nova-' . $this->platformTarget() : 'nova.phar';
-        $url = $this->findAssetUrl($release, $assetName);
+        $assetNames = $isBinary
+            // Windows 构件带 .exe 后缀
+            ? ['nova-' . $this->platformTarget(), 'nova-' . $this->platformTarget() . '.exe']
+            : ['nova.phar'];
+
+        $url = null;
+        $assetName = $assetNames[0];
+        foreach ($assetNames as $candidate) {
+            $url = $this->findAssetUrl($release, $candidate);
+            if ($url !== null) {
+                $assetName = $candidate;
+                break;
+            }
+        }
         if ($url === null) {
             Output::error("Release $tag has no asset: $assetName");
             return;
