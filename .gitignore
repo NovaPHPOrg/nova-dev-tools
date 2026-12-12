@@ -1,2 +1,8 @@
 /vendor/
 /composer.lock
+/.cache/
+/dist/
+/log/
+/nova.phar
+/src/win/tinyphp/
+*.DS_Store
