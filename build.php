@@ -129,8 +129,17 @@ function buildNativeBinary(string $pharFile): void
     if (!is_file($microSfx)) {
         $exts = 'curl,zip,openssl,mbstring,phar';
         echo "Building micro.sfx (first run compiles PHP, may take minutes) ...\n";
-        runInCacheDir($cacheDir, $localSpc . " download -e {$exts} --with-php=8.3");
-        runInCacheDir($cacheDir, $localSpc . " build {$exts} --build-micro");
+        $spcBin = escapeshellarg($localSpc);
+        // -n 跳过交互提问；个别源偶发失败，重试最多 3 次
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            runInCacheDir($cacheDir, $spcBin . " download -e {$exts} --with-php=8.3 -n");
+            runInCacheDir($cacheDir, $spcBin . " build {$exts} --build-micro -n");
+            if (is_file($microSfx)) {
+                break;
+            }
+            echo "Attempt $attempt did not produce micro.sfx, retrying...\n";
+            sleep(2);
+        }
         if (!is_file($microSfx)) {
             fwrite(STDERR, "micro.sfx still missing after build\n");
             exit(1);
