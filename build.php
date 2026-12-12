@@ -1,10 +1,28 @@
 <?php
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'autoload.php';
+
+use nova\Tinyphp;
+
 // 创建Phar对象
 $pharFile = 'nova.phar';
 
 if (file_exists($pharFile)) {
     unlink($pharFile);
+}
+
+// 版本号单一事实源：package.json；构建时同步进 src/config.php，避免两处漂移
+$packageJson = json_decode((string) file_get_contents(__DIR__ . DIRECTORY_SEPARATOR . 'package.json'), true);
+$configFile = __DIR__ . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'config.php';
+if (is_array($packageJson) && isset($packageJson['version']) && is_file($configFile)) {
+    $current = require $configFile;
+    if ((!is_array($current) || ($current['version'] ?? null) !== $packageJson['version'])) {
+        $content = (string) file_get_contents($configFile);
+        $synced = preg_replace('/("version"\s*=>\s*")[^"]*(")/', '${1}' . $packageJson['version'] . '${2}', $content, 1);
+        if ($synced !== null && file_put_contents($configFile, $synced) !== false) {
+            echo "Synced src/config.php version → {$packageJson['version']}\n";
+        }
+    }
 }
 
 $srcDir = realpath(dirname(__FILE__) . '/src');
@@ -13,16 +31,13 @@ if ($srcDir === false) {
     exit(1);
 }
 
-$tinyphpDir = $srcDir . DIRECTORY_SEPARATOR . 'win' . DIRECTORY_SEPARATOR . 'tinyphp';
-if (!is_dir($tinyphpDir)) {
-    fwrite(STDERR, "src/win/tinyphp not found — cannot embed Windows runtime\n");
+// tinyphp 是独立构件库：本地有目录直接用，否则用/下载 .cache 缓存
+$tinyphpZip = Tinyphp::resolveZip();
+if ($tinyphpZip === null) {
+    fwrite(STDERR, "tinyphp.zip unavailable (no local src/win/tinyphp, no cache, download failed)\n");
     exit(1);
 }
-
-// 目录 → zip，phar 里只内嵌 zip，不塞整棵目录树
-$tempZip = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'nova-tinyphp-' . uniqid('', true) . '.zip';
-zipTinyphpDir($tinyphpDir, $tempZip);
-echo 'Embedded win/tinyphp.zip (' . round(filesize($tempZip) / 1024 / 1024, 2) . " MB)\n";
+echo 'Embedded win/tinyphp.zip (' . round(filesize($tinyphpZip) / 1024 / 1024, 2) . " MB)\n";
 
 $phar = new Phar($pharFile, 0, $pharFile);
 
@@ -48,55 +63,136 @@ $phar->buildFromIterator(new RecursiveIteratorIterator($filter), $srcDir);
 $phar->compressFiles(Phar::GZ);
 
 // zip 本身已压缩：在 compressFiles 之后加入，避免二次 gzip
-$phar->addFile($tempZip, 'win/tinyphp.zip');
-@unlink($tempZip);
+$phar->addFile($tinyphpZip, 'win/tinyphp.zip');
+if (str_starts_with($tinyphpZip, sys_get_temp_dir())) {
+    @unlink($tinyphpZip);
+}
 
 $phar->setDefaultStub('start.php', 'start.php');
 
 $size = filesize($pharFile);
 echo "Phar包 {$pharFile} 已成功创建（" . round($size / 1024 / 1024, 2) . " MB）。\n";
 
+// ─── 可选：直接打包当前平台二进制（--binary / --bin）─────────────────────
+$buildBinary = in_array('--binary', $argv, true) || in_array('--bin', $argv, true);
+if ($buildBinary) {
+    buildNativeBinary($pharFile);
+}
+
 /**
- * 打包 tinyphp 目录为 zip（顶层前缀 tinyphp/），去掉本地运行时垃圾。
+ * 用 static-php-cli 的 spc 把 phar 合并为当前平台原生二进制。
+ * spc 缺失时自动从 dl.static-php.dev 下载到 .cache/spc。
+ *
+ * @see https://static-php.dev/zh/guide/
  */
-function zipTinyphpDir(string $dir, string $zipPath): void
+function buildNativeBinary(string $pharFile): void
 {
-    $zip = new ZipArchive();
-    if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-        fwrite(STDERR, "Failed to create $zipPath\n");
+    $spc = currentPlatformSpc();
+    [$spcPath, $spcUrl] = $spc;
+
+    $cacheDir = __DIR__ . DIRECTORY_SEPARATOR . '.cache';
+    if (!is_dir($cacheDir)) {
+        mkdir($cacheDir, 0777, true);
+    }
+    $localSpc = $cacheDir . DIRECTORY_SEPARATOR . 'spc' . ($spcPath === 'spc-windows-x64.exe' ? '.exe' : '');
+
+    if (!is_file($localSpc)) {
+        echo "Downloading spc ($spcPath) ...\n";
+        $content = @file_get_contents($spcUrl, false, stream_context_create([
+            'http' => ['timeout' => 300, 'follow_location' => 1],
+        ]));
+        if ($content === false || $content === '') {
+            fwrite(STDERR, "Failed to download spc from: $spcUrl\n");
+            exit(1);
+        }
+        file_put_contents($localSpc, $content);
+        chmod($localSpc, 0755);
+    }
+
+    // micro.sfx 由 phpmicro 提供，首次需要 download + build（结果缓存在 .cache）
+    $microSfx = $cacheDir . DIRECTORY_SEPARATOR . 'buildroot' . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . 'micro.sfx';
+    if (!is_file($microSfx)) {
+        $exts = 'curl,zip,openssl,mbstring,phar';
+        echo "Building micro.sfx (first run compiles PHP, may take minutes) ...\n";
+        runInCacheDir($cacheDir, $localSpc . " download -e {$exts} --with-php=8.3");
+        runInCacheDir($cacheDir, $localSpc . " build {$exts} --build-micro");
+        if (!is_file($microSfx)) {
+            fwrite(STDERR, "micro.sfx still missing after build\n");
+            exit(1);
+        }
+    }
+
+    $distDir = __DIR__ . DIRECTORY_SEPARATOR . 'dist';
+    if (!is_dir($distDir)) {
+        mkdir($distDir, 0777, true);
+    }
+
+    // micro:combine 按当前平台打包，无 --target 选项
+    $output = $distDir . DIRECTORY_SEPARATOR . 'nova-' . currentPlatformTarget();
+
+    // 命令在 .cache 内执行，phar 必须用绝对路径
+    $pharAbs = realpath($pharFile) ?: __DIR__ . DIRECTORY_SEPARATOR . $pharFile;
+    $command = $localSpc . ' micro:combine ' .
+        escapeshellarg($pharAbs) .
+        ' --output=' . escapeshellarg($output);
+
+    echo "Running: spc micro:combine → " . basename($output) . "\n";
+    runInCacheDir($cacheDir, $command, $exitCode);
+
+    if ($exitCode !== 0) {
+        fwrite(STDERR, "spc failed with exit code $exitCode\n");
+        exit($exitCode);
+    }
+
+    echo "Binary created: " . basename($output) . "\n";
+}
+
+/**
+ * 在 .cache 目录内执行 spc 命令（spc 以 cwd 定位 buildroot）。
+ */
+function runInCacheDir(string $cacheDir, string $command, ?int &$exitCode = null): void
+{
+    passthru('cd ' . escapeshellarg($cacheDir) . ' && ' . $command, $exitCode);
+}
+
+/**
+ * 当前平台的 spc 文件名与下载地址（nightly）。
+ *
+ * @return array{0: string, 1: string} [文件名, URL]
+ */
+function currentPlatformSpc(): array
+{
+    $base = 'https://dl.static-php.dev/static-php-cli/spc-bin/nightly/';
+    $os = PHP_OS_FAMILY;
+    $arch = php_uname('m');
+
+    if ($os === 'Windows') {
+        $name = 'spc-windows-x64.exe';
+    } elseif ($os === 'Darwin') {
+        $name = $arch === 'arm64' ? 'spc-macos-aarch64' : 'spc-macos-x86_64';
+    } elseif ($os === 'Linux') {
+        $name = in_array($arch, ['arm64', 'aarch64'], true) ? 'spc-linux-aarch64' : 'spc-linux-x86_64';
+    } else {
+        fwrite(STDERR, "Unsupported platform for spc: $os/$arch\n");
         exit(1);
     }
 
-    $skipFiles = ['port.txt' => true, 'listen.conf' => true, 'public.conf' => true, '.DS_Store' => true];
+    return [$name, $base . $name];
+}
 
-    $iterator = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::SELF_FIRST
-    );
+/**
+ * spc --target 取值（与 CI matrix 一致）。
+ */
+function currentPlatformTarget(): string
+{
+    $os = PHP_OS_FAMILY;
+    $arch = php_uname('m');
 
-    foreach ($iterator as $path => $fileInfo) {
-        $rel = substr($path, strlen($dir) + 1);
-        $relUnix = str_replace('\\', '/', $rel);
-
-        if ($relUnix === 'logs' || str_starts_with($relUnix, 'logs/')) {
-            continue;
-        }
-        if ($relUnix === 'www' || str_starts_with($relUnix, 'www/')) {
-            continue;
-        }
-        if (isset($skipFiles[$fileInfo->getFilename()])) {
-            continue;
-        }
-
-        $entry = 'tinyphp/' . $relUnix;
-        if ($fileInfo->isDir()) {
-            $zip->addEmptyDir($entry);
-        } else {
-            $zip->addFile($path, $entry);
-        }
+    if ($os === 'Windows') {
+        return 'windows-x64';
     }
-
-    $zip->addEmptyDir('tinyphp/logs');
-    $zip->addEmptyDir('tinyphp/www');
-    $zip->close();
+    if ($os === 'Darwin') {
+        return $arch === 'arm64' ? 'macos-arm64' : 'macos-x64';
+    }
+    return in_array($arch, ['arm64', 'aarch64'], true) ? 'linux-arm64' : 'linux-x64';
 }

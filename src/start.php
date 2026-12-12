@@ -12,7 +12,9 @@ if (version_compare(phpversion(), SUPPORTED_PHP_VERSION, '<')) {
 }
 
 // check if running from command line
-if (!isset($argv)){
+// phpmicro + phar stub 模式下 argv 只挂在 $_SERVER 上
+$argv = $argv ?? $_SERVER['argv'] ?? null;
+if ($argv === null){
     exit("This script is meant to be run from the command line.\n");
 }
 
@@ -28,6 +30,7 @@ function help(): void
     Output::section("General");
     Output::commandRow("help",    "Display this help message");
     Output::commandRow("version", "Show devtools version");
+    Output::commandRow("selfupdate", "Update nova.phar / binary to the latest release");
 
     Output::section("Project");
     Output::commandRow("init",    "Create a new Nova project");
@@ -90,6 +93,9 @@ switch ($command){
             Output::apply(['bold', 'light_cyan'], "  ⚡ Nova Dev Tools ") .
             Output::apply('white', "v" . VERSION)
         );
+        break;
+    case "help":
+        help();
         break;
     default:
         $cls = "nova\\commands\\" . $command . "\\" . ucfirst($command)."Command";
