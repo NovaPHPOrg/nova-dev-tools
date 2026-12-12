@@ -1,9 +1,5 @@
 <?php
 
-require_once __DIR__ . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'autoload.php';
-
-use nova\Tinyphp;
-
 // 创建Phar对象
 $pharFile = 'nova.phar';
 
@@ -31,14 +27,6 @@ if ($srcDir === false) {
     exit(1);
 }
 
-// tinyphp 是独立构件库：本地有目录直接用，否则用/下载 .cache 缓存
-$tinyphpZip = Tinyphp::resolveZip();
-if ($tinyphpZip === null) {
-    fwrite(STDERR, "tinyphp.zip unavailable (no local src/win/tinyphp, no cache, download failed)\n");
-    exit(1);
-}
-echo 'Embedded win/tinyphp.zip (' . round(filesize($tinyphpZip) / 1024 / 1024, 2) . " MB)\n";
-
 $phar = new Phar($pharFile, 0, $pharFile);
 
 $excludeDir = 'win' . DIRECTORY_SEPARATOR . 'tinyphp';
@@ -61,12 +49,6 @@ $filter = new RecursiveCallbackFilterIterator(
 
 $phar->buildFromIterator(new RecursiveIteratorIterator($filter), $srcDir);
 $phar->compressFiles(Phar::GZ);
-
-// zip 本身已压缩：在 compressFiles 之后加入，避免二次 gzip
-$phar->addFile($tinyphpZip, 'win/tinyphp.zip');
-if (str_starts_with($tinyphpZip, sys_get_temp_dir())) {
-    @unlink($tinyphpZip);
-}
 
 $phar->setDefaultStub('start.php', 'start.php');
 

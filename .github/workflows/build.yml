@@ -98,9 +98,4 @@ jobs:
       - name: Build PHAR and native binary
         run: php build.php --binary
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/nova-${{ matrix.target }}*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # 二进制只作各平台构建验证，不进 release；release 只发布 nova.phar
