@@ -5,6 +5,9 @@ on:
     tags:
       - '*'
 
+permissions:
+  contents: write
+
 jobs:
   release-phar:
     name: Release nova.phar
@@ -17,6 +20,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
+          extensions: zip
           ini-values: phar.readonly=0
 
       # tag 必须与 package.json 版本一致，防止发布错位
@@ -67,6 +71,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
+          extensions: zip
           ini-values: phar.readonly=0
 
       - name: Install re2c (macOS)
