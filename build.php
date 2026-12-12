@@ -109,6 +109,9 @@ function buildNativeBinary(string $pharFile): void
         chmod($localSpc, 0755);
     }
 
+    // doctor 诊断并修复编译环境（pkg-config、re2c 等），失败不阻断
+    runInCacheDir($cacheDir, escapeshellarg($localSpc) . ' doctor');
+
     // micro.sfx 由 phpmicro 提供，首次需要 download + build（结果缓存在 .cache）
     $microSfx = $cacheDir . DIRECTORY_SEPARATOR . 'buildroot' . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . 'micro.sfx';
     if (!is_file($microSfx)) {
