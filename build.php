@@ -87,17 +87,16 @@ if ($buildBinary) {
  */
 function buildNativeBinary(string $pharFile): void
 {
-    $spc = currentPlatformSpc();
-    [$spcPath, $spcUrl] = $spc;
+    [$assetFile, $spcUrl, $isArchive] = currentPlatformSpc();
 
     $cacheDir = __DIR__ . DIRECTORY_SEPARATOR . '.cache';
     if (!is_dir($cacheDir)) {
         mkdir($cacheDir, 0777, true);
     }
-    $localSpc = $cacheDir . DIRECTORY_SEPARATOR . 'spc' . ($spcPath === 'spc-windows-x64.exe' ? '.exe' : '');
+    $localSpc = $cacheDir . DIRECTORY_SEPARATOR . ($assetFile === 'spc-windows-x64.exe' ? 'spc.exe' : 'spc');
 
     if (!is_file($localSpc)) {
-        echo "Downloading spc ($spcPath) ...\n";
+        echo "Downloading spc ($assetFile) ...\n";
         $content = @file_get_contents($spcUrl, false, stream_context_create([
             'http' => ['timeout' => 300, 'follow_location' => 1],
         ]));
@@ -105,7 +104,20 @@ function buildNativeBinary(string $pharFile): void
             fwrite(STDERR, "Failed to download spc from: $spcUrl\n");
             exit(1);
         }
-        file_put_contents($localSpc, $content);
+
+        if ($isArchive) {
+            // tar.gz 内含可执行文件 spc，解压到 .cache
+            $tmpArchive = $cacheDir . DIRECTORY_SEPARATOR . 'spc-download.tar.gz';
+            file_put_contents($tmpArchive, $content);
+            runInCacheDir($cacheDir, 'tar xzf ' . escapeshellarg($tmpArchive));
+            @unlink($tmpArchive);
+            if (!is_file($localSpc)) {
+                fwrite(STDERR, "spc missing after extract: $localSpc\n");
+                exit(1);
+            }
+        } else {
+            file_put_contents($localSpc, $content);
+        }
         chmod($localSpc, 0755);
     }
 
@@ -159,19 +171,23 @@ function runInCacheDir(string $cacheDir, string $command, ?int &$exitCode = null
 }
 
 /**
- * 当前平台的 spc 文件名与下载地址（nightly）。
+ * 当前平台的 spc 构件：[文件名, 下载地址, 是否 tar.gz]。
  *
- * @return array{0: string, 1: string} [文件名, URL]
+ * 用 3.0.0 稳定 release：2.x nightly 在 Windows 上解包 php-src 时
+ * 会触发 SourcePatcher TypeError（static-php-cli#1257），v3 已修复。
+ *
+ * @return array{0: string, 1: string, 2: bool}
  */
 function currentPlatformSpc(): array
 {
-    $base = 'https://dl.static-php.dev/static-php-cli/spc-bin/nightly/';
+    $base = 'https://github.com/crazywhalecc/static-php-cli/releases/download/3.0.0/';
     $os = PHP_OS_FAMILY;
     $arch = php_uname('m');
 
     if ($os === 'Windows') {
-        $name = 'spc-windows-x64.exe';
-    } elseif ($os === 'Darwin') {
+        return ['spc-windows-x64.exe', $base . 'spc-windows-x64.exe', false];
+    }
+    if ($os === 'Darwin') {
         $name = $arch === 'arm64' ? 'spc-macos-aarch64' : 'spc-macos-x86_64';
     } elseif ($os === 'Linux') {
         $name = in_array($arch, ['arm64', 'aarch64'], true) ? 'spc-linux-aarch64' : 'spc-linux-x86_64';
@@ -180,7 +196,7 @@ function currentPlatformSpc(): array
         exit(1);
     }
 
-    return [$name, $base . $name];
+    return [$name . '.tar.gz', $base . $name . '.tar.gz', true];
 }
 
 /**
