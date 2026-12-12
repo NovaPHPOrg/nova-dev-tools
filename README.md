@@ -26,11 +26,29 @@ Nova Dev Tools is a PHP CLI toolkit for bootstrapping and maintaining Nova proje
 php src/start.php help
 ```
 
+Or bootstrap a machine with a single curl (downloads `nova.phar`, then init):
+
+```bash
+curl -sOL https://github.com/NovaPHPOrg/nova-dev-tools/releases/latest/download/nova.phar
+php nova.phar init
+```
+
 Build PHAR package:
 
 ```bash
 php build.php
 php nova.phar help
+```
+
+The Windows runtime (`src/win/tinyphp`) lives in its own artifact repo
+[NovaPHPOrg/tinyphp](https://github.com/NovaPHPOrg/tinyphp) and is downloaded
+on demand (cached in `.cache/`), keeping this repo lightweight.
+
+Build a native binary for the current platform with
+[static-php-cli](https://static-php.dev/zh/guide/):
+
+```bash
+php build.php --binary   # → dist/nova-<platform>
 ```
 
 ## Usage
@@ -39,6 +57,7 @@ php nova.phar help
 
 ```bash
 php nova.phar version
+php nova.phar selfupdate
 php nova.phar init
 php nova.phar build
 php nova.phar docker
@@ -49,6 +68,16 @@ php nova.phar format
 php nova.phar serve start
 php nova.phar update
 php nova.phar refresh
+```
+
+### Self Update
+
+`selfupdate` replaces the running file with the latest GitHub Release asset —
+`nova.phar` in phar mode, `nova-<platform>` in binary mode.
+
+```bash
+php nova.phar selfupdate
+./dist/nova-macos-arm64 selfupdate
 ```
 
 ### Test Commands
@@ -79,6 +108,11 @@ php nova.phar plugin list
 php nova.phar plugin add <plugin-name>
 php nova.phar plugin remove <plugin-name>
 ```
+
+`plugin add` installs dependencies declared in the plugin's `package.php`:
+`ui_require` components from NovaPHPOrgUI and `require` plugins are installed
+automatically. `plugin remove` removes only that plugin — its dependencies
+stay installed and can be removed individually.
 
 ### UI Commands
 
