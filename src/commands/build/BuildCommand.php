@@ -5,6 +5,7 @@ namespace nova\commands\build;
 use nova\commands\BaseCommand;
 use nova\commands\docker\DockerCommand;
 use nova\console\Output;
+use nova\Tinyphp;
 
 class BuildCommand extends BaseCommand
 {
@@ -14,17 +15,31 @@ class BuildCommand extends BaseCommand
     public function __construct($workingDir, $options)
     {
         parent::__construct($workingDir, $options);
-        $this->nova = json_decode(file_get_contents($workingDir . DIRECTORY_SEPARATOR . "package.json"), true);
-        $name = $this->nova['name'];
+        $packageFile = $workingDir . DIRECTORY_SEPARATOR . "package.json";
+        if (!is_file($packageFile)) {
+            Output::error("package.json not found: $packageFile");
+            return;
+        }
+        $nova = json_decode((string) file_get_contents($packageFile), true);
+        if (!is_array($nova) || empty($nova['name'])) {
+            Output::error("Invalid package.json: $packageFile");
+            return;
+        }
+        $name = $nova['name'];
         if (($pos = strrpos($name, '/')) !== false) {
             $name = substr($name, $pos + 1);
         }
-        $this->nova['name'] = $name;
+        $nova['name'] = $name;
+        $this->nova = $nova;
         $this->distDir = $this->workingDir . DIRECTORY_SEPARATOR . "dist";
     }
 
     public function init()
     {
+        if (!isset($this->nova['name'])) {
+            return;
+        }
+
         $type = $this->options[0] ?? 'source';
         $valid = ['source', 'windows', 'docker', 'all'];
         if (!in_array($type, $valid, true)) {
@@ -34,7 +49,7 @@ class BuildCommand extends BaseCommand
 
         Output::section("Build Project");
 
-        $version = $this->prompt("Version", $this->nova['version']);
+        $version = $this->prompt("Version", $this->nova['version'] ?? "1.0.0");
         Output::info("Building version: $version");
 
         $preparedSrc = $this->prepareSrc($version);
@@ -138,41 +153,38 @@ class BuildCommand extends BaseCommand
     private function materializeTinyphp(string $winRoot): bool
     {
         $zipResource = $this->resolveResource('win' . DIRECTORY_SEPARATOR . 'tinyphp.zip');
-        if ($zipResource !== null) {
-            $tinyphpZip = $zipResource;
-            $tempZip = null;
-            if (str_starts_with($zipResource, 'phar://')) {
-                $tempZip = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'nova-tinyphp-' . uniqid('', true) . '.zip';
-                if (!copy($zipResource, $tempZip)) {
-                    Output::error('Failed to copy tinyphp.zip from phar.');
-                    return false;
-                }
-                $tinyphpZip = $tempZip;
-            }
-
-            $archive = new \ZipArchive();
-            if ($archive->open($tinyphpZip) !== true) {
-                Output::error('Failed to open tinyphp.zip');
-                if ($tempZip !== null) {
-                    @unlink($tempZip);
-                }
-                return false;
-            }
-            $archive->extractTo($winRoot);
-            $archive->close();
-            if ($tempZip !== null) {
-                @unlink($tempZip);
-            }
-            return true;
+        if ($zipResource === null) {
+            // 源码模式且本地无目录：走 .cache 缓存或从构件库下载
+            $zipResource = Tinyphp::resolveZip();
         }
-
-        $sourceTinyphp = $this->resolveTemplateDir('win' . DIRECTORY_SEPARATOR . 'tinyphp');
-        if ($sourceTinyphp === null) {
-            Output::error('Windows resource not found: win/tinyphp.zip or win/tinyphp');
+        if ($zipResource === null) {
+            Output::error('tinyphp.zip unavailable: no local src/win/tinyphp, no cache, download failed');
             return false;
         }
 
-        return $this->copyDir($sourceTinyphp, $winRoot . DIRECTORY_SEPARATOR . 'tinyphp');
+        $tempZip = null;
+        if (str_starts_with($zipResource, 'phar://')) {
+            $tempZip = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'nova-tinyphp-' . uniqid('', true) . '.zip';
+            if (!copy($zipResource, $tempZip)) {
+                Output::error('Failed to copy tinyphp.zip from phar.');
+                return false;
+            }
+        }
+
+        $archive = new \ZipArchive();
+        if ($archive->open($zipResource) !== true) {
+            Output::error('Failed to open tinyphp.zip');
+            if ($tempZip !== null) {
+                @unlink($tempZip);
+            }
+            return false;
+        }
+        $archive->extractTo($winRoot);
+        $archive->close();
+        if ($tempZip !== null) {
+            @unlink($tempZip);
+        }
+        return true;
     }
 
     private function packDocker(string $version, string $preparedSrc): void
@@ -183,8 +195,9 @@ class BuildCommand extends BaseCommand
         $this->removePath($dockerRoot);
         mkdir($dockerRoot, 0777, true);
 
-        file_put_contents($dockerRoot . DIRECTORY_SEPARATOR . 'Dockerfile', DockerCommand::dockerfileContent());
-        file_put_contents($dockerRoot . DIRECTORY_SEPARATOR . 'docker-compose.yml', DockerCommand::composeContent());
+        $port = $this->resolvePort($this->workingDir . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'config.php');
+        file_put_contents($dockerRoot . DIRECTORY_SEPARATOR . 'Dockerfile', DockerCommand::dockerfileContent($port));
+        file_put_contents($dockerRoot . DIRECTORY_SEPARATOR . 'docker-compose.yml', DockerCommand::composeContent($port));
         $this->copyDir($preparedSrc, $dockerRoot . DIRECTORY_SEPARATOR . 'src');
 
         $zipPath = $this->distDir . DIRECTORY_SEPARATOR . $this->nova['name'] . '-' . $version . '-docker.zip';

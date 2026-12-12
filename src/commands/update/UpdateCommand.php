@@ -26,7 +26,7 @@ class UpdateCommand extends BaseCommand
         Output::info("Current branch in './': '$currentBranch'");
 
         // 执行 git pull 拉取远程更新
-        if (!$this->exec('git pull origin ' . $currentBranch)) {
+        if ($this->exec('git pull origin ' . $currentBranch) === false) {
             Output::warn("Failed to pull from origin in './'.");
         } else {
             Output::success("Successfully pulled updates for submodule './' on branch '$currentBranch'.");

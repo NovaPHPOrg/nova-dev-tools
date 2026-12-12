@@ -89,14 +89,7 @@ class ServeCommand extends BaseCommand
 
     private function openUI(): void
     {
-        $configFile = $this->workingDir . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'config.php';
-        $port = 10211;
-        if (file_exists($configFile)) {
-            $config = include $configFile;
-            if (isset($config['workerman']['port'])) {
-                $port = $config['workerman']['port'];
-            }
-        }
+        $port = $this->resolvePort($this->workingDir . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'config.php');
 
         $url = "http://127.0.0.1:{$port}/";
         Output::info("UI will be opened at {$url} in 2 seconds...");

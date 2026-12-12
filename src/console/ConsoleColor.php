@@ -108,7 +108,6 @@ class ConsoleColor
      * @param string $text  要渲染的文本
      * @return string 渲染后的字符串
      * @throws InvalidStyleException    样式名称不存在时抛出
-     * @throws \InvalidArgumentException $style 类型不合法时抛出
      */
     public function apply(array|string $style, string $text): string
     {
@@ -118,9 +117,6 @@ class ConsoleColor
 
         if (is_string($style)) {
             $style = array($style);
-        }
-        if (!is_array($style)) {
-            throw new \InvalidArgumentException("Style must be string or array.");
         }
 
         $sequences = array();

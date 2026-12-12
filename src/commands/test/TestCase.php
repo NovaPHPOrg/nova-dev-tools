@@ -53,11 +53,11 @@ abstract class TestCase
 
         global $loader;
 
-        $loader = (new \ReflectionClass("nova\\framework\\core\\Loader"))->newInstance();
+        $loader = new \nova\framework\core\Loader();
 
         global $context;
 
-        $context = (new \ReflectionClass("nova\\framework\\core\\Context"))->newInstance($loader);
+        $context = new \nova\framework\core\Context($loader);
 
         include_once "$workingDir/src/nova/framework/helper.php";
 

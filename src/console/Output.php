@@ -27,7 +27,7 @@ class Output
     {
         try {
             return self::color()->apply($style, $text);
-        } catch (\Exception $e) {
+        } catch (InvalidStyleException $e) {
             return $text;
         }
     }
@@ -38,12 +38,6 @@ class Output
     public static function writeln(string $text = ''): void
     {
         echo $text . "\n";
-    }
-
-    /** 输出文本（不换行）。 */
-    public static function write(string $text): void
-    {
-        echo $text;
     }
 
     // ─── 横幅 ───────────────────────────────────────────────────────────
@@ -152,19 +146,6 @@ class Output
             "\n";
     }
 
-    // ─── 内联标签徽章 ──────────────────────────────────────────────────
-
-    /**
-     * 返回一个带背景色的内联标签字符串（不直接输出）。
-     *
-     * @param string $label 标签文字
-     * @param string $style 背景样式，默认蓝色
-     */
-    public static function badge(string $label, string $style = 'bg_blue'): string
-    {
-        return self::apply($style, " $label ");
-    }
-
     // ─── 状态消息 ──────────────────────────────────────────────────────
 
     /** 输出蓝色信息提示（前缀 ℹ）。 */
@@ -241,29 +222,6 @@ class Output
              ($newLine ? "\n" : '');
     }
 
-    // ─── 文本框 ────────────────────────────────────────────────────────
-
-    /**
-     * 用方角边框包裹多行文本并输出。
-     *
-     * @param string $msg   文本内容，支持 \n 换行
-     * @param string $style 边框颜色样式，默认亮青色
-     */
-    public static function box(string $msg, string $style = 'light_cyan'): void
-    {
-        $lines  = explode("\n", $msg);
-        $maxLen = max(array_map('mb_strlen', $lines));
-        $inner  = $maxLen + 4;
-
-        self::writeln(self::apply($style, '┌' . str_repeat('─', $inner) . '┐'));
-        foreach ($lines as $line) {
-            echo self::apply($style, '│') .
-                '  ' . str_pad($line, $maxLen) . '  ' .
-                self::apply($style, '│') . "\n";
-        }
-        self::writeln(self::apply($style, '└' . str_repeat('─', $inner) . '┘'));
-    }
-
     // ─── 交互式提示 ────────────────────────────────────────────────────
 
     /**
@@ -315,98 +273,5 @@ class Output
         );
     }
 
-    // ─── 滚动日志（docker compose 风格）────────────────────────────────
-
-    /** @var string[] 当前窗口中缓存的行 */
-    private static array $liveBuffer   = [];
-
-    /** @var int 滚动窗口最大行数 */
-    private static int   $liveMaxLines = 5;
-
-    /** @var int 上一次渲染实际输出的行数（用于回退光标） */
-    private static int   $liveRendered = 0;
-
-    /**
-     * 开始一个滚动日志区域，重置内部缓冲状态。
-     *
-     * @param int $maxLines 同时可见的最大行数，默认 5
-     */
-    public static function liveLogBegin(int $maxLines = 5): void
-    {
-        self::$liveBuffer   = [];
-        self::$liveMaxLines = $maxLines;
-        self::$liveRendered = 0;
-    }
-
-    /**
-     * 向滚动日志追加一行输出。
-     * 始终保留最新 $maxLines 行，超出部分自动向上清除。
-     *
-     * @param string $line 要追加的文本行（可包含 ANSI 转义码，内部会自动剥离再显示）
-     */
-    public static function liveLog(string $line): void
-    {
-        // 剥离 ANSI 转义码，防止光标位置计算出错
-        $clean = preg_replace('/\033\[[0-9;]*[A-Za-z]/', '', $line);
-        $clean = rtrim($clean);
-
-        // 超长行截断，保证不折行破坏布局
-        $maxWidth = self::terminalWidth() - 6;
-        if (mb_strlen($clean) > $maxWidth) {
-            $clean = mb_substr($clean, 0, $maxWidth - 1) . '…';
-        }
-
-        self::$liveBuffer[] = $clean;
-        if (count(self::$liveBuffer) > self::$liveMaxLines) {
-            array_shift(self::$liveBuffer);
-        }
-
-        // 将光标上移到上一次渲染的起点
-        if (self::$liveRendered > 0) {
-            echo "\033[" . self::$liveRendered . "A";
-        }
-
-        // 逐行清除当前行内容并重新绘制
-        foreach (self::$liveBuffer as $bufLine) {
-            echo "\r\033[2K" . self::apply('light_gray', "   $bufLine") . "\n";
-        }
-
-        self::$liveRendered = count(self::$liveBuffer);
-    }
-
-    /**
-     * 结束滚动日志区域，重置内部状态。
-     * 已渲染的行会保留在屏幕上，后续输出将从下一行开始。
-     */
-    public static function liveLogEnd(): void
-    {
-        self::$liveBuffer   = [];
-        self::$liveRendered = 0;
-    }
-
-    /**
-     * 获取当前终端列宽，不可获取时返回 120。
-     * - Unix/macOS：通过 tput cols 读取
-     * - Windows：通过 mode con 读取
-     */
-    private static function terminalWidth(): int
-    {
-        static $width = null;
-        if ($width === null) {
-            if (PHP_OS_FAMILY === 'Windows') {
-                // Windows：解析 "mode con" 输出中的 Columns 字段
-                $out = @shell_exec('mode con');
-                if ($out && preg_match('/Columns[:\s]+(\d+)/i', $out, $m)) {
-                    $width = (int)$m[1];
-                } else {
-                    $width = 120;
-                }
-            } else {
-                $cols  = (int)@shell_exec('tput cols 2>/dev/null');
-                $width = $cols > 20 ? $cols : 120;
-            }
-        }
-        return $width;
-    }
 }
 

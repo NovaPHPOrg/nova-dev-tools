@@ -53,7 +53,7 @@ class GitCommand
 
             Output::info("Current branch in '$absPath': '$currentBranch'");
 
-            if (!$this->baseCommand->exec('git pull origin ' . $currentBranch, $absPath)) {
+            if ($this->baseCommand->exec('git pull origin ' . $currentBranch, $absPath) === false) {
                 Output::warn("Failed to pull from origin in '$absPath'.");
             } else {
                 Output::success("Successfully pulled updates for submodule '$absPath' on branch '$currentBranch'.");
@@ -119,7 +119,7 @@ class GitCommand
 
     function addSubmodule(string $submoduleUrl, string $path): void
     {
-        $normalizedPath = ltrim($path, './');
+        $normalizedPath = preg_replace('#^\./#', '', $path);
         $absolutePath = $this->baseCommand->workingDir . DIRECTORY_SEPARATOR . $normalizedPath;
 
         if (is_dir($absolutePath)) {
@@ -158,20 +158,20 @@ class GitCommand
         }
 
         $command = "git submodule deinit -f " . escapeshellarg($path);
-        if (!$this->baseCommand->exec($command, $this->baseCommand->workingDir)) {
+        if ($this->baseCommand->exec($command, $this->baseCommand->workingDir) === false) {
             Output::error("Failed to deinit submodule '$path'.");
         } else {
             Output::success("Submodule '$path' deinitialized.");
         }
 
         $command = "git rm -f " . escapeshellarg($path);
-        if (!$this->baseCommand->exec($command, $this->baseCommand->workingDir)) {
+        if ($this->baseCommand->exec($command, $this->baseCommand->workingDir) === false) {
             Output::error("Failed to remove submodule configuration for '$path'.");
         } else {
             Output::success("Submodule configuration for '$path' removed.");
         }
         
-        $modulePath = ".git/modules/" . ltrim($path, './');
+        $modulePath = ".git/modules/" . preg_replace('#^\./#', '', $path);
         if (is_dir($modulePath)) {
             if (!$this->baseCommand->removePath($modulePath)) {
                 Output::error("Failed to remove submodule directory '$modulePath'.");

@@ -299,6 +299,27 @@ abstract class BaseCommand
     }
 
     /**
+     * 读取项目 src/config.php 中的服务端口（顶层 port 优先，其次 workerman 节点）。
+     *
+     * workerman bootstrap.php 读的就是顶层 port，serve/docker/open 必须用同一个键。
+     */
+    protected function resolvePort(string $configFile): int
+    {
+        if (is_file($configFile)) {
+            $config = include $configFile;
+            if (is_array($config)) {
+                if (isset($config['port'])) {
+                    return (int) $config['port'];
+                }
+                if (isset($config['workerman']['port'])) {
+                    return (int) $config['workerman']['port'];
+                }
+            }
+        }
+        return 10211;
+    }
+
+    /**
      * 以流式方式执行命令，实时输出 stdout / stderr，适合长期运行的进程（如服务器）。
      *
      * @param string      $command 要执行的命令

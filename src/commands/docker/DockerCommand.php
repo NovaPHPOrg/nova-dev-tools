@@ -24,10 +24,12 @@ class DockerCommand extends BaseCommand
             }
         }
 
-        file_put_contents($dockerfile, self::dockerfileContent());
+        $port = $this->resolvePort($this->workingDir . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'config.php');
+
+        file_put_contents($dockerfile, self::dockerfileContent($port));
         Output::step("Created Dockerfile");
 
-        file_put_contents($compose, self::composeContent());
+        file_put_contents($compose, self::composeContent($port));
         Output::step("Created docker-compose.yml");
 
         Output::success("Docker files generated successfully.");
@@ -36,9 +38,9 @@ class DockerCommand extends BaseCommand
         Output::writeln();
     }
 
-    public static function dockerfileContent(): string
+    public static function dockerfileContent(int $port = 10211): string
     {
-        return <<<'EOF'
+        return <<<EOF
 FROM php:8.3-cli-alpine
 
 # Install common utilities
@@ -60,16 +62,16 @@ RUN mkdir -p /app/runtime \
       && chmod -R 755 /app/runtime \
       && chmod +x /app/nova/plugin/workerman/workerman.sh
 
-EXPOSE 9528
+EXPOSE {$port}
 
 CMD ["sh","/app/nova/plugin/workerman/workerman.sh","start"]
 
 EOF;
     }
 
-    public static function composeContent(): string
+    public static function composeContent(int $port = 10211): string
     {
-        return <<<'EOF'
+        return <<<EOF
 version: '3.8'
 
 services:
@@ -78,7 +80,7 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "9528:9528"
+      - "{$port}:{$port}"
     volumes:
       - ./src:/app
     restart: unless-stopped
