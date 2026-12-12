@@ -6,13 +6,58 @@ on:
       - '*'
 
 jobs:
+  release-phar:
+    name: Release nova.phar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          ini-values: phar.readonly=0
+
+      # tag 必须与 package.json 版本一致，防止发布错位
+      - name: Check tag matches package.json version
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(php -r 'echo json_decode(file_get_contents("package.json"), true)["version"] ?? "";')"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "Tag v$TAG_VERSION does not match package.json version $PKG_VERSION" >&2
+            exit 1
+          fi
+
+      - name: Build PHAR
+        run: |
+          php build.php
+          ls -lh nova.phar
+
+      - name: Upload nova.phar to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: nova.phar
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   build:
     name: Build ${{ matrix.target }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
 
     strategy:
       matrix:
-        target: [linux-x64, linux-arm64, windows-x64,  macos-x64, macos-arm64]
+        include:
+          - runner: ubuntu-latest
+            target: linux-x64
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64
+          - runner: macos-13
+            target: macos-x64
+          - runner: macos-latest
+            target: macos-arm64
+          - runner: windows-latest
+            target: windows-x64
 
     steps:
       - name: Checkout code
@@ -21,28 +66,22 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.3'
           ini-values: phar.readonly=0
 
-      - name: Install Composer deps
-        run: composer install --no-dev || true
+      - name: Install re2c (macOS)
+        if: runner.os == 'macOS'
+        run: brew install re2c
 
-      - name: Build PHAR
+      - name: Install re2c (Linux)
+        if: runner.os == 'Linux'
         run: |
-          php build.php
-          ls -lh nova.phar
+          sudo apt-get update
+          sudo apt-get install -y re2c pkg-config
 
-      - name: Download static-php
-        run: |
-          curl -fsSL -o spc https://dl.static-php.dev/static-php-cli/spc-bin/nightly/spc-linux-x86_64
-          chmod +x spc
-
-      - name: Build native executable for ${{ matrix.target }}
-        run: |
-          mkdir -p dist
-          ./spc micro:combine nova.phar \
-            --target=${{ matrix.target }} \
-            --output=dist/nova-${{ matrix.target }}
+      # build.php --binary：下载 tinyphp 构件 + spc，打包 phar 与当前平台二进制
+      - name: Build PHAR and native binary
+        run: php build.php --binary
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
