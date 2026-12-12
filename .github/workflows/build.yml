@@ -76,7 +76,7 @@ jobs:
 
       - name: Install re2c (macOS)
         if: runner.os == 'macOS'
-        run: brew install re2c
+        run: brew install re2c pkg-config
 
       - name: Install re2c (Linux)
         if: runner.os == 'Linux'
